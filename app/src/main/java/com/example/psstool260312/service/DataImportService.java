@@ -91,7 +91,12 @@ public class DataImportService extends IntentService {
             // 清空 crew表 和 crew_group表
             db.delete(DBHelper.TABLE_CREW, null, null);
             db.delete(DBHelper.TABLE_CREW_GROUP, null, null);
+            db.delete(DBHelper.TABLE_COLLECTION, null, null);
             sendProgress("已清除旧数据", 20);
+
+            // 导入 collection 表（优先）
+            int collectionRows = importCollectionData(db, outputDir);
+            sendProgress("羁绊数据导入完成", 40);
 
             // 导入crew表
             int crewFiles = importCrewData(db, outputDir);
@@ -256,49 +261,92 @@ public class DataImportService extends IntentService {
         return new int[]{fileCount, imageCount};
     }
 
+    private int importCollectionData(SQLiteDatabase db, File dir) throws Exception {
+        File file = new File(dir, "collection_all.csv");
+        if (!file.exists()) {
+            Log.w(TAG, "collection_all.csv 不存在，跳过羁绊表导入");
+            return 0;
+        }
+
+        int rowCount = 0;
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            br.readLine(); // 跳过表头
+
+            String line;
+            while ((line = br.readLine()) != null) {
+                String[] values = line.split(",", -1);
+                // 12 列：ID,中文名,最小组合,最大组合,增益类型,基础增益值,每级增益值,触发类型,基础概率,技能名,描述,图标ID
+                if (values.length < 12) continue;
+
+                ContentValues cv = new ContentValues();
+                cv.put("id",                    parseInt(values[0]));
+                cv.put("name_zh",               values[1]);
+                cv.put("min_combo",             parseInt(values[2]));
+                cv.put("max_combo",             parseInt(values[3]));
+                cv.put("enhancement_type",      values[4]);
+                cv.put("base_enhancement_value",parseFloat(values[5]));
+                cv.put("step_enhancement_value",parseFloat(values[6]));
+                cv.put("trigger_type",          values[7]);
+                cv.put("base_chance",           parseInt(values[8]));
+                cv.put("ability_name",          values[9]);
+                cv.put("description",           values[10]);
+                cv.put("icon_sprite_id",        parseInt(values[11]));
+
+                db.insertWithOnConflict(DBHelper.TABLE_COLLECTION, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+                rowCount++;
+            }
+        }
+        Log.i(TAG, "导入 collection 表: " + rowCount + " 行");
+        return rowCount;
+    }
+
 
     private int importCrewData(SQLiteDatabase db, File dir) throws Exception {
         int fileCount = 0;
-        File[] files = dir.listFiles((d, name) -> name.startsWith("crew_") && name.endsWith(".csv"));
-
+        // ★ 只导 crew_all.csv，避免 crew_N.csv 重复导入（原来的隐患）
+        File[] files = dir.listFiles((d, name) -> name.equals("crew_all.csv"));
         if (files == null) return 0;
 
         for (File file : files) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file)))) {
-                // 跳过表头
-                br.readLine();
+            // ★ 显式指定 UTF-8（原来没指定，依赖平台默认）
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+                br.readLine(); // 跳过表头
 
                 String line;
                 int rowCount = 0;
-
                 while ((line = br.readLine()) != null) {
-                    String[] values = line.split(",");
-                    if (values.length < 18) continue;
+                    String[] values = line.split(",", -1);
+                    if (values.length < 19) {   // ★ 18 → 19
+                        Log.w(TAG, "列数不足(期望19, 实际" + values.length + "): " + line);
+                        continue;
+                    }
 
                     ContentValues cv = new ContentValues();
-                    cv.put("id", parseInt(values[0]));
-                    cv.put("name_zh", values[1]);
-                    cv.put("rarity", values[2]);
-                    cv.put("equipments", values[3]);
-                    cv.put("special", values[4]);
-                    cv.put("collection", values[5]);
-                    cv.put("h", parseFloat(values[6]));
-                    cv.put("a", parseFloat(values[7]));
-                    cv.put("r", parseFloat(values[8]));
-                    cv.put("b", parseFloat(values[9]));
-                    cv.put("p", parseFloat(values[10]));
-                    cv.put("s", parseFloat(values[11]));
-                    cv.put("e", parseFloat(values[12]));
-                    cv.put("w", parseFloat(values[13]));
-                    cv.put("f", parseInt(values[14]));
-                    cv.put("l", parseInt(values[15]));
-                    cv.put("u", parseInt(values[16]));
-                    cv.put("t", parseInt(values[17]));
+                    cv.put("id",           parseInt(values[0]));
+                    cv.put("name_zh",      values[1]);
+                    cv.put("rarity",       values[2]);
+                    cv.put("equipments",   values[3]);
+                    cv.put("special",      values[4]);
+                    cv.put("collection_id", parseInt(values[5])); // ★ 新增
+                    cv.put("collection",   values[6]);            // ★ 索引 +1
+                    cv.put("h", parseFloat(values[7]));           // ★ 以下全部 +1
+                    cv.put("a", parseFloat(values[8]));
+                    cv.put("r", parseFloat(values[9]));
+                    cv.put("b", parseFloat(values[10]));
+                    cv.put("p", parseFloat(values[11]));
+                    cv.put("s", parseFloat(values[12]));
+                    cv.put("e", parseFloat(values[13]));
+                    cv.put("w", parseFloat(values[14]));
+                    cv.put("f", parseInt(values[15]));
+                    cv.put("l", parseInt(values[16]));
+                    cv.put("u", parseInt(values[17]));
+                    cv.put("t", parseInt(values[18]));
 
                     db.insertWithOnConflict(DBHelper.TABLE_CREW, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
                     rowCount++;
                 }
-
                 Log.i(TAG, "导入文件: " + file.getName() + ", 行数: " + rowCount);
                 fileCount++;
             }

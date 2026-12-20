@@ -11,9 +11,10 @@ import android.util.Log;
  */
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "training_calculator.db";
-    private static final int DATABASE_VERSION = 3;
+    private static final int DATABASE_VERSION = 4;
 
     // 表名
+    public static final String TABLE_COLLECTION = "collection";
     public static final String TABLE_CREW = "crew";
     public static final String TABLE_CREW_GROUP = "crew_group";
     public static final String TABLE_SAVED_CONFIGS = "saved_configs";
@@ -32,8 +33,9 @@ public class DBHelper extends SQLiteOpenHelper {
     public void onCreate(SQLiteDatabase db) {
         createCrewTable(db);
         createCrewGroupTable(db);
+        createCollectionTable(db);
         createIndexes(db);
-        createSavedConfigsTable(db);   // 直接创建完整的 saved_configs 表（版本3结构）
+        createSavedConfigsTable(db);
     }
 
     @Override
@@ -50,6 +52,11 @@ public class DBHelper extends SQLiteOpenHelper {
         if (oldVersion < 3) {
             upgradeToVersion3(db);
         }
+
+        // ★ 新增：3 → 4
+        if (oldVersion < 4) {
+            upgradeToVersion4(db);
+        }
     }
 
     // ========== 表创建方法 ==========
@@ -62,8 +69,26 @@ public class DBHelper extends SQLiteOpenHelper {
                 "equipments TEXT, " +
                 "special TEXT, " +
                 "collection TEXT, " +
+                "collection_id INTEGER, " +     // ★ 新增
                 "h REAL, a REAL, r REAL, b REAL, p REAL, s REAL, e REAL, w REAL, " +
                 "f INTEGER, l INTEGER, u INTEGER, t INTEGER)";
+        db.execSQL(sql);
+    }
+
+    private void createCollectionTable(SQLiteDatabase db) {
+        String sql = "CREATE TABLE IF NOT EXISTS " + TABLE_COLLECTION + " (" +
+                "id INTEGER PRIMARY KEY, " +
+                "name_zh TEXT, " +
+                "min_combo INTEGER, " +
+                "max_combo INTEGER, " +
+                "enhancement_type TEXT, " +
+                "base_enhancement_value REAL, " +
+                "step_enhancement_value REAL, " +
+                "trigger_type TEXT, " +
+                "base_chance INTEGER, " +
+                "ability_name TEXT, " +
+                "description TEXT, " +
+                "icon_sprite_id INTEGER)";
         db.execSQL(sql);
     }
 
@@ -168,5 +193,15 @@ public class DBHelper extends SQLiteOpenHelper {
                 Log.e("DBHelper", "添加列 target_" + col + " 失败，可能已存在", e);
             }
         }
+    }
+
+    private void upgradeToVersion4(SQLiteDatabase db) {
+        Log.i("DBHelper", "升级到版本4：新增 collection 表和 crew.collection_id 列");
+        try {
+            db.execSQL("ALTER TABLE " + TABLE_CREW + " ADD COLUMN collection_id INTEGER DEFAULT -1");
+        } catch (Exception e) {
+            Log.e("DBHelper", "添加 crew.collection_id 失败，可能已存在", e);
+        }
+        createCollectionTable(db);
     }
 }
